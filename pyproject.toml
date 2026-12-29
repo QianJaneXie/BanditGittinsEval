@@ -37,6 +37,7 @@ py-modules = [
     "gittins_index_computation",
     "gittins_shrinking_posterior",
     "gittins_policy",
+    "conditional_gittins",
     "simple_regret_recommend",
     "stable_pbgi",
     "gaussian_ts_policy",
