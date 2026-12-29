@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+from typing import Literal
 
 import numpy as np
 
@@ -27,16 +28,54 @@ def pilot_prior(mean: float) -> tuple[float, float]:
     return 0.75, 0.01
 
 
+_COST_SCALE = 1e-4
+_NOISE_VARIANCE = 0.25
+
+
+def _dp_surcharge(n: int, variance: float, mean_price: float) -> float:
+    """Minimum common per-item penalty for the full-arm commitment benchmark."""
+    expected_gain = math.sqrt((variance + _NOISE_VARIANCE / n) / (2 * math.pi))
+    return max(0.0, expected_gain / n - _COST_SCALE * mean_price)
+
+
+def _index_table(n, variance, prices, index_rule):
+    costs = prices
+    cost_scale = _COST_SCALE
+    if index_rule == "dp_shift":
+        scale = 1.0
+        shift = _dp_surcharge(n, variance, prices.mean())
+        if shift > 0:
+            # Deduplicate at the precision used by the DP. At zero shift,
+            # keep the original pricing order to preserve float32 roots.
+            costs = (_COST_SCALE * prices + shift).astype(np.float32)
+            cost_scale = 1.0
+    else:
+        scale = min(1.0, 1.1 * math.sqrt(n / (n + 220)))
+
+    unique, price_id = np.unique(costs, return_inverse=True)
+    roots = np.asarray(compute_finite_population_batch_roots_lookup_table(
+        prior_variance=variance, tau_sq_cell=_NOISE_VARIANCE, n_examples=n,
+        batch_size=1, costs_per_arm=unique, cost_scaling_factor=cost_scale,
+    ), dtype=np.float32)
+    return roots, price_id, scale
+
+
 def conditional_trace(
     matrix, prices, *, pilot_batch: int, budget: float, seed: int = 0,
     pilot_arms=None, item_order=None,
+    index_rule: Literal["conditional", "dp_shift"] = "conditional",
 ) -> list[Step]:
     """Simulate a paid pilot followed by index decisions and LCB recommendations.
 
     Each column must represent the same item across arms. Optional pilot arms
     and per-arm permutations support paired replays. A batch is atomic. Raise
     if the pilot cannot fit, and stop before the first unaffordable later batch.
+
+    Use "conditional" for the empirical root multiplier or "dp_shift" for
+    the common Bellman surcharge. Both debit the original item prices.
     """
+    if index_rule not in ("conditional", "dp_shift"):
+        raise ValueError("unknown index_rule")
     raw = np.asarray(matrix)
     prices = np.asarray(prices, dtype=float)
     if raw.ndim != 2 or not raw.size:
@@ -103,12 +142,7 @@ def conditional_trace(
             raise ValueError("budget does not cover the pilot")
         continuous |= observe(a, pilot_batch)
     mu, variance = pilot_prior(totals.sum() / (m * pilot_batch))
-    unique, price_id = np.unique(prices, return_inverse=True)
-    roots = np.asarray(compute_finite_population_batch_roots_lookup_table(
-        prior_variance=variance, tau_sq_cell=0.25, n_examples=n,
-        batch_size=1, costs_per_arm=unique, cost_scaling_factor=1e-4,
-    ), dtype=np.float32)
-    scale = min(1.0, 1.1 * math.sqrt(n / (n + 220)))
+    roots, price_id, scale = _index_table(n, variance, prices, index_rule)
     stages = np.arange(n + 1, dtype=float)
     latent = 1 / (1 / variance + 4 * stages)
     gain = (1 + 4 * (n - stages) * latent) / n

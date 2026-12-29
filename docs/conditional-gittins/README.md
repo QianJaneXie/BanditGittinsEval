@@ -1,5 +1,9 @@
 # Conditional Gittins (experimental)
 
+See [DP Shift and the four-way comparison](dp-shift/README.md) for the
+alternative index rule, its derivation and the paired results on seeds
+4000–4039. The original Conditional rule remains the default.
+
 This standalone reference policy assumes that every arm uses the same item
 columns and scores lie in [0, 1]. It leaves all existing policies and CLI defaults
 unchanged. Run with the project installed or with PYTHONPATH=src.
@@ -39,7 +43,7 @@ or calibration of its adjusted posterior. Related work on correlated arms is
 [Saad et al., NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/file/e82ef7865f29b40640f486bbbe7959a7-Paper-Conference.pdf)
 in a fixed-confidence setting.
 
-## Paired simulation results
+## Original paired simulation results (seeds 3000–3039)
 
 The figures and tables come from the experimental simulator. We used 68 matrices
 × 2 price modes × 40 fresh seeds (3000–3039), sharing item permutations across
